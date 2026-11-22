@@ -1,0 +1,24 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.bak
+*.broken-backup
+*.pre_*
+build/*.o
+build/*.bc
+build/*.exe
+build/check_*
+
+# C Minor submission exclusions
+backups/
+
+# Ignore generated build artifacts
+build/*
+
+# Keep text and CSV verification evidence
+!build/submission_evidence/
+build/submission_evidence/*
+!build/submission_evidence/*.txt
+!build/submission_evidence/*.csv

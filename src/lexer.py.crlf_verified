@@ -1,0 +1,271 @@
+
+from src.tokens import Token, TokenType
+
+
+class LexerError(Exception):
+    """Raised when an invalid character is found."""
+    pass
+
+
+class Lexer:
+
+    KEYWORDS = {
+        "int": TokenType.INT,
+        "void": TokenType.VOID,
+        "if": TokenType.IF,
+        "else": TokenType.ELSE,
+        "while": TokenType.WHILE,
+        "for": TokenType.FOR,
+        "return": TokenType.RETURN,
+        "break": TokenType.BREAK,
+        "continue": TokenType.CONTINUE,
+    }
+
+    SINGLE_CHAR_TOKENS = {
+        "+": TokenType.PLUS,
+        "-": TokenType.MINUS,
+        "*": TokenType.MULTIPLY,
+        "/": TokenType.DIVIDE,
+        "%": TokenType.MODULO,
+        "=": TokenType.ASSIGN,
+        "<": TokenType.LESS_THAN,
+        ">": TokenType.GREATER_THAN,
+        "!": TokenType.NOT,
+        "(": TokenType.LEFT_PAREN,
+        ")": TokenType.RIGHT_PAREN,
+        "{": TokenType.LEFT_BRACE,
+        "}": TokenType.RIGHT_BRACE,
+        ";": TokenType.SEMICOLON,
+        ",": TokenType.COMMA,
+    }
+
+    def __init__(self, source):
+        self.source = source
+        self.current = 0
+        self.line = 1
+        self.column = 1
+
+    def is_at_end(self):
+        return self.current >= len(self.source)
+
+    def peek(self):
+        if self.is_at_end():
+            return "\0"
+        return self.source[self.current]
+
+    def peek_next(self):
+        if self.current + 1 >= len(self.source):
+            return "\0"
+        return self.source[self.current + 1]
+
+    def advance(self):
+        char = self.source[self.current]
+        self.current += 1
+
+        if char == "\n":
+            self.line += 1
+            self.column = 1
+        else:
+            self.column += 1
+
+        return char
+
+    def match(self, expected):
+        if self.is_at_end():
+            return False
+
+        if self.peek() != expected:
+            return False
+
+        self.advance()
+        return True
+
+    def make_token(self, token_type, start, line, column):
+        lexeme = self.source[start:self.current]
+
+        return Token(
+            token_type,
+            lexeme,
+            line,
+            column
+        )
+
+    def skip_whitespace_and_comments(self):
+
+        while not self.is_at_end():
+
+            if self.peek() in " \r\t\n":
+                self.advance()
+
+            elif self.peek() == "/" and self.peek_next() == "/":
+                while not self.is_at_end() and self.peek() != "\n":
+                    self.advance()
+
+            elif self.peek() == "/" and self.peek_next() == "*":
+                self.advance()
+                self.advance()
+
+                while not self.is_at_end():
+                    if self.peek() == "*" and self.peek_next() == "/":
+                        self.advance()
+                        self.advance()
+                        break
+                    self.advance()
+                else:
+                    raise LexerError(
+                        f"Unterminated comment at line {self.line}"
+                    )
+
+            else:
+                break
+
+    def identifier(self, start, line, column):
+
+        while (
+            self.peek().isalnum()
+            or self.peek() == "_"
+        ) and not self.is_at_end():
+            self.advance()
+
+        text = self.source[start:self.current]
+
+        token_type = self.KEYWORDS.get(
+            text,
+            TokenType.IDENTIFIER
+        )
+
+        return self.make_token(
+            token_type, start, line, column
+        )
+
+    def number(self, start, line, column):
+
+        # Reject hexadecimal integer literals.
+        if self.source[start] == "0" and self.peek() in ("x", "X"):
+            self.advance()
+
+            while self.peek().isalnum() and not self.is_at_end():
+                self.advance()
+
+            raise LexerError(
+                f"Hexadecimal integer literals are not supported "
+                f"at line {line}, column {column}"
+            )
+
+        # Reject decimal integers with leading zeros.
+        if self.source[start] == "0" and self.peek().isdigit():
+            while self.peek().isdigit() and not self.is_at_end():
+                self.advance()
+
+            raise LexerError(
+                f"Leading-zero integer literals are not supported "
+                f"at line {line}, column {column}"
+            )
+
+        while self.peek().isdigit() and not self.is_at_end():
+            self.advance()
+
+        return self.make_token(
+            TokenType.INTEGER, start, line, column
+        )
+
+    def next_token(self):
+
+        self.skip_whitespace_and_comments()
+
+        start = self.current
+        start_line = self.line
+        start_column = self.column
+
+        if self.is_at_end():
+            return Token(
+                TokenType.EOF,
+                "",
+                self.line,
+                self.column
+            )
+
+        char = self.advance()
+
+        # Reject unsupported increment, decrement,
+        # and compound assignment operators.
+        next_char = self.peek()
+
+        if (
+            (char in "+-" and next_char == char)
+            or (char in "+-*/%" and next_char == "=")
+        ):
+            operator = char + self.advance()
+
+            raise LexerError(
+                f"Unsupported operator '{operator}' "
+                f"at line {start_line}, column {start_column}"
+            )
+
+        if char.isalpha() or char == "_":
+            return self.identifier(
+                start, start_line, start_column
+            )
+
+        if char.isdigit():
+            return self.number(
+                start, start_line, start_column
+            )
+
+        # Two-character operators
+        if char == "=" and self.match("="):
+            return self.make_token(
+                TokenType.EQUAL, start, start_line, start_column
+            )
+
+        if char == "!" and self.match("="):
+            return self.make_token(
+                TokenType.NOT_EQUAL, start, start_line, start_column
+            )
+
+        if char == "<" and self.match("="):
+            return self.make_token(
+                TokenType.LESS_EQUAL, start, start_line, start_column
+            )
+
+        if char == ">" and self.match("="):
+            return self.make_token(
+                TokenType.GREATER_EQUAL, start, start_line, start_column
+            )
+
+        if char == "&" and self.match("&"):
+            return self.make_token(
+                TokenType.AND, start, start_line, start_column
+            )
+
+        if char == "|" and self.match("|"):
+            return self.make_token(
+                TokenType.OR, start, start_line, start_column
+            )
+
+        # Single-character tokens
+        if char in self.SINGLE_CHAR_TOKENS:
+            return self.make_token(
+                self.SINGLE_CHAR_TOKENS[char],
+                start,
+                start_line,
+                start_column
+            )
+
+        raise LexerError(
+            f"Unexpected character '{char}' "
+            f"at line {start_line}, column {start_column}"
+        )
+
+    def tokenize(self):
+
+        tokens = []
+
+        while True:
+            token = self.next_token()
+            tokens.append(token)
+
+            if token.type == TokenType.EOF:
+                break
+
+        return tokens
